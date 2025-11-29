@@ -41,26 +41,38 @@ defmodule PaymentServices.Accounts do
   def get_user_by_email_and_password(email, userPassword)
       when is_binary(email) and is_binary(userPassword) do
     user = Repo.get_by(User, email: email)
-    if user && User.valid_password(user, userPassword), do: user
-      {:ok, user}
-    else
-      {:error, "Invalid email or password"}
+    now = DateTime.utc_now()
+    # IO.inspect(user, label: "user")
+    # IO.inspect(userPassword, label: "userPassword")
+    case user do
+      nil -> {:error, "Invalid email or password"}
+      %User{} -> if User.correct_password(user, userPassword) do
+        case PaymentServices.JWT.generate(%{user_id: user.id, issued_at: now |> DateTime.to_unix()}) do
+          {:ok, token} ->
+            # record when this token was issued
+              case Repo.update(User.last_token_issued_at_changeset(user, now)) do
+                {:ok, user} ->
+                {:ok, user, token}
+                {:error, reason} ->
+                {:error, reason}
+            end
+              {:error, reason} -> {:error, reason}
+            end
+        else
+          {:error, "Invalid email or password"}
+      end
     end
   end
 
-  def get_user_by_email_and_password(email, password) do
-    user = Repo.get_by(User, email: email)
-    # Verify the password using Argon2
-    if user && Argon2.verify_pass(password, user.password) do
-      {:ok, user}
-    else
-      {:error, "Invalid email or password"}
-    end
-  end
-
-
-
-
+  # def get_user_by_email_and_password(email, password) do
+  #   user = Repo.get_by(User, email: email)
+  #   # Verify the password using Argon2
+  #   if user && Argon2.verify_pass(password, user.password) do
+  #     {:ok, user}
+  #   else
+  #     {:error, "Invalid email or password"}
+  #   end
+  # end
 
   @doc """
   Gets a single user.
@@ -76,7 +88,10 @@ defmodule PaymentServices.Accounts do
       ** (Ecto.NoResultsError)
 
   """
-  def get_user!(id), do: Repo.get!(User, id)
+  def get_user(id)
+   do Repo.get(User, id)
+   |> Repo.preload(:payments)
+  end
 
   ## User registration
 
@@ -92,13 +107,38 @@ defmodule PaymentServices.Accounts do
       {:error, %Ecto.Changeset{}}
 
   """
+  # the iat in jwt shouldn't be less than the last_token_issued_at of the user
+  # we first set the iat in jwt to 1000
+  # and then we update the last_token_issued_at of the user to the current time
+  # what if db takes a long time to update the last_token_issued_at of the user, we subtract it by like 1s to make sure the iat is greater than the last_token_issued_at?
+
   def register_user(attrs) do
-    %User{}
+    now = DateTime.utc_now()
+    case %User{}
     |> User.email_changeset(attrs, validate_unique: true)
     |> User.password_changeset(attrs)
-    |> Repo.insert()
+    |> User.role_changeset(attrs)
+    |> Repo.insert() do
+      {:ok, user} ->
+        case PaymentServices.JWT.generate(%{user_id: user.id, issued_at: now |> DateTime.to_unix()}) do
+        {:ok, token} ->
+          case Repo.update(User.last_token_issued_at_changeset(user, now)) do
+            {:ok, user} ->
+            {:ok, user, token}
+            {:error, reason} ->
+            {:error, reason}
+        end
+          {:error, reason} -> {:error, reason}
+      end
+        {:error, reason} -> {:error, reason}
+      {:error, %Ecto.Changeset{} = changeset} -> {:error, changeset}
+    end
   end
 
+  # def get_user(id) do
+  #   Repo.get(User, id)
+  #   |> Repo.preload(:payments)
+  # end
   ## Settings
 
   @doc """
@@ -162,8 +202,8 @@ defmodule PaymentServices.Accounts do
       %Ecto.Changeset{data: %User{}}
 
   """
-  def change_user_password(user, attrs \\ %{}) do
-    User.password_changeset(user, attrs)
+  def change_user_password(user, attrs \\ %{}, opts \\ []) do
+    User.password_changeset(user, attrs, opts)
   end
 
   @doc """
@@ -313,4 +353,4 @@ defmodule PaymentServices.Accounts do
   #     end
   #   end)
   # end
-  #
+end

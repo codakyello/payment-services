@@ -6,6 +6,9 @@ defmodule PaymentServices.Accounts.User do
     field :email, :string
     field :password, :string
     field :password_confirmation, :string, virtual: true
+    field :last_token_issued_at, :utc_datetime
+    field :role, :string
+    has_many :payments, PaymentServices.Payments.Payment
 
     timestamps(type: :utc_datetime)
   end
@@ -42,7 +45,7 @@ def password_changeset(user, attrs) do
   |> validate_password()
 end
 
-def valid_password(user, password) when is_binary(password) and byte_size(password) > 0 do
+def correct_password(user, password) when is_binary(password) and byte_size(password) > 0 do
   Bcrypt.verify_pass(password, user.password)
 end
 
@@ -50,6 +53,23 @@ def valid_password(_, _) do
   Bcrypt.no_user_verify()
   false
 end
+
+def role_changeset(user, attrs) do
+  user
+  |> cast(attrs, [:role])
+  |> validate_role()
+end
+
+defp validate_role(changeset) do
+  changeset
+  |> validate_required([:role])
+  |> validate_inclusion(:role, ["admin", "user"])
+end
+
+  def last_token_issued_at_changeset(user, datetime) do
+    truncated = DateTime.truncate(datetime, :second)
+    change(user, last_token_issued_at: truncated)
+  end
 
 defp validate_email(changeset, opts) do
 #  return the changeset
@@ -74,7 +94,7 @@ defp validate_password(changeset) do
   changeset
   |> validate_confirmation(:password, message: "the passwords do not match")
   |> validate_required([:password])
-  |> validate_length(:password, min: 12, max: 72)
+  |> validate_length(:password, min: 8, max: 72)
   |> hash_password()
 end
 
