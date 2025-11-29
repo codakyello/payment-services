@@ -70,21 +70,36 @@ defmodule PaymentServices.Workers do
             {:halt, "payment not pending"}
         end
 
-      {:ok, %Req.Response{status: 200, body: %{"status" => false}}} ->
+      {:ok, %Req.Response{status: 400, body: %{"status" => false}}} ->
         case Payments.get_payment_by_reference(reference) do
           %Payments.Payment{status: "pending"} = payment ->
             Payments.update_payment(payment, %{status: "failed"})
-        {:halt, "transaction does not exist"}
+            {:halt, "transaction does not exist"}
+
+          _ ->
+            {:halt, "transaction does not exist"}
         end
 
-      {:ok, %Req.Response{status: 200, body: %{"status" => _}}} ->
+      {:ok, %Req.Response{status: 200, body: %{"status" => _, "data" => %{"status" => _}}}} ->
         {:retry}
 
-      {:ok, %Req.Response{status: _code}} ->
-        {:halt, :http_error}
+      # {:ok, %Req.Response{status: 400}} ->
+      #   case Payments.get_payment_by_reference(reference) do
+      #     %Payments.Payment{status: "pending"} = payment ->
+      #       Payments.update_payment(payment, %{status: "failed"})
+      #       {:halt, "payment verification failed (400 Bad Request)"}
+
+      #     _ ->
+      #       {:halt, "payment verification failed (400 Bad Request)"}
+      #   end
+
+      {:ok, %Req.Response{status: code}} ->
+        IO.inspect(code, label: "Paystack API HTTP Error")
+        {:retry}
 
       {:error, reason} ->
-        {:halt, reason}
+        IO.inspect(reason, label: "Network Error")
+        {:retry}
     end
   end
 

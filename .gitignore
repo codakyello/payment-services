@@ -40,5 +40,5 @@ npm-debug.log
 *.db-*
 
 # dotenv
-.env
-.env.local
+config.bat
+node_modules
